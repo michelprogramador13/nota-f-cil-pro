@@ -14,7 +14,204 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      certificados: {
+        Row: {
+          ativo: boolean | null
+          created_at: string
+          id: string
+          nome_arquivo: string
+          storage_path: string
+          updated_at: string
+          user_id: string
+          validade: string | null
+        }
+        Insert: {
+          ativo?: boolean | null
+          created_at?: string
+          id?: string
+          nome_arquivo: string
+          storage_path: string
+          updated_at?: string
+          user_id: string
+          validade?: string | null
+        }
+        Update: {
+          ativo?: boolean | null
+          created_at?: string
+          id?: string
+          nome_arquivo?: string
+          storage_path?: string
+          updated_at?: string
+          user_id?: string
+          validade?: string | null
+        }
+        Relationships: []
+      }
+      notas_fiscais: {
+        Row: {
+          aliquota_iss: number | null
+          created_at: string
+          id: string
+          iss_retido: boolean | null
+          numero: number
+          servico_cnae: string | null
+          servico_codigo: string | null
+          servico_discriminacao: string
+          status: string
+          tomador_bairro: string | null
+          tomador_cidade: string | null
+          tomador_complemento: string | null
+          tomador_doc: string
+          tomador_email: string | null
+          tomador_endereco: string | null
+          tomador_inscricao_municipal: string | null
+          tomador_nome: string
+          tomador_numero: string | null
+          tomador_telefone: string | null
+          tomador_uf: string | null
+          updated_at: string
+          user_id: string
+          valor_cofins: number | null
+          valor_deducoes: number | null
+          valor_inss: number | null
+          valor_ir: number | null
+          valor_iss: number | null
+          valor_liquido: number | null
+          valor_pis: number | null
+          valor_servico: number
+        }
+        Insert: {
+          aliquota_iss?: number | null
+          created_at?: string
+          id?: string
+          iss_retido?: boolean | null
+          numero?: number
+          servico_cnae?: string | null
+          servico_codigo?: string | null
+          servico_discriminacao: string
+          status?: string
+          tomador_bairro?: string | null
+          tomador_cidade?: string | null
+          tomador_complemento?: string | null
+          tomador_doc: string
+          tomador_email?: string | null
+          tomador_endereco?: string | null
+          tomador_inscricao_municipal?: string | null
+          tomador_nome: string
+          tomador_numero?: string | null
+          tomador_telefone?: string | null
+          tomador_uf?: string | null
+          updated_at?: string
+          user_id: string
+          valor_cofins?: number | null
+          valor_deducoes?: number | null
+          valor_inss?: number | null
+          valor_ir?: number | null
+          valor_iss?: number | null
+          valor_liquido?: number | null
+          valor_pis?: number | null
+          valor_servico?: number
+        }
+        Update: {
+          aliquota_iss?: number | null
+          created_at?: string
+          id?: string
+          iss_retido?: boolean | null
+          numero?: number
+          servico_cnae?: string | null
+          servico_codigo?: string | null
+          servico_discriminacao?: string
+          status?: string
+          tomador_bairro?: string | null
+          tomador_cidade?: string | null
+          tomador_complemento?: string | null
+          tomador_doc?: string
+          tomador_email?: string | null
+          tomador_endereco?: string | null
+          tomador_inscricao_municipal?: string | null
+          tomador_nome?: string
+          tomador_numero?: string | null
+          tomador_telefone?: string | null
+          tomador_uf?: string | null
+          updated_at?: string
+          user_id?: string
+          valor_cofins?: number | null
+          valor_deducoes?: number | null
+          valor_inss?: number | null
+          valor_ir?: number | null
+          valor_iss?: number | null
+          valor_liquido?: number | null
+          valor_pis?: number | null
+          valor_servico?: number
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          bairro: string | null
+          cep: string | null
+          cidade: string | null
+          cnpj: string | null
+          complemento: string | null
+          created_at: string
+          email: string | null
+          endereco: string | null
+          id: string
+          inscricao_municipal: string | null
+          natureza_operacao: string | null
+          nome_fantasia: string | null
+          numero: string | null
+          razao_social: string | null
+          regime_tributario: string | null
+          telefone: string | null
+          uf: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          bairro?: string | null
+          cep?: string | null
+          cidade?: string | null
+          cnpj?: string | null
+          complemento?: string | null
+          created_at?: string
+          email?: string | null
+          endereco?: string | null
+          id?: string
+          inscricao_municipal?: string | null
+          natureza_operacao?: string | null
+          nome_fantasia?: string | null
+          numero?: string | null
+          razao_social?: string | null
+          regime_tributario?: string | null
+          telefone?: string | null
+          uf?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          bairro?: string | null
+          cep?: string | null
+          cidade?: string | null
+          cnpj?: string | null
+          complemento?: string | null
+          created_at?: string
+          email?: string | null
+          endereco?: string | null
+          id?: string
+          inscricao_municipal?: string | null
+          natureza_operacao?: string | null
+          nome_fantasia?: string | null
+          numero?: string | null
+          razao_social?: string | null
+          regime_tributario?: string | null
+          telefone?: string | null
+          uf?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
