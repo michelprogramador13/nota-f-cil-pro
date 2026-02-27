@@ -8,18 +8,50 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Send } from "lucide-react";
+import { Send, ShieldCheck, AlertTriangle, CheckCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import TomadorForm from "@/components/nfse/TomadorForm";
+import ServicoForm from "@/components/nfse/ServicoForm";
+import ValoresForm from "@/components/nfse/ValoresForm";
 
 const UF_LIST = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+
+export type NFSeFormData = {
+  tomador_doc: string;
+  tomador_nome: string;
+  tomador_email: string;
+  tomador_telefone: string;
+  tomador_inscricao_municipal: string;
+  tomador_endereco: string;
+  tomador_numero: string;
+  tomador_complemento: string;
+  tomador_bairro: string;
+  tomador_cidade: string;
+  tomador_uf: string;
+  servico_codigo: string;
+  servico_cnae: string;
+  servico_discriminacao: string;
+  valor_servico: string;
+  valor_deducoes: string;
+  aliquota_iss: string;
+  valor_pis: string;
+  valor_cofins: string;
+  valor_inss: string;
+  valor_ir: string;
+  iss_retido: string;
+};
 
 export default function EmitirNFSe() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [senhaCertificado, setSenhaCertificado] = useState("");
+  const [ambiente, setAmbiente] = useState<"homologacao" | "producao">("homologacao");
+  const [resultado, setResultado] = useState<any>(null);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<NFSeFormData>({
     tomador_doc: "",
     tomador_nome: "",
     tomador_email: "",
@@ -54,8 +86,14 @@ export default function EmitirNFSe() {
       toast.error("Preencha os campos obrigatórios");
       return;
     }
+    if (!senhaCertificado) {
+      toast.error("Informe a senha do certificado digital");
+      return;
+    }
 
     setLoading(true);
+    setResultado(null);
+
     const valorServico = parseFloat(form.valor_servico.replace(",", ".")) || 0;
     const aliquotaIss = parseFloat(form.aliquota_iss.replace(",", ".")) || 0;
     const valorIss = (valorServico * aliquotaIss) / 100;
@@ -67,7 +105,8 @@ export default function EmitirNFSe() {
     const issRetido = form.iss_retido === "sim";
     const valorLiquido = valorServico - deducoes - pis - cofins - inss - ir - (issRetido ? valorIss : 0);
 
-    const { error } = await supabase.from("notas_fiscais").insert({
+    // 1. Save nota to database first
+    const { data: nota, error: insertError } = await supabase.from("notas_fiscais").insert({
       user_id: user.id,
       tomador_doc: form.tomador_doc,
       tomador_nome: form.tomador_nome,
@@ -93,16 +132,46 @@ export default function EmitirNFSe() {
       valor_ir: ir,
       iss_retido: issRetido,
       valor_liquido: valorLiquido,
-      status: "emitida",
-    });
+      status: "processando",
+    }).select().single();
+
+    if (insertError || !nota) {
+      setLoading(false);
+      toast.error("Erro ao salvar nota: " + (insertError?.message || "erro desconhecido"));
+      return;
+    }
+
+    // 2. Call the edge function to emit via Sefin Nacional
+    try {
+      const { data: fnData, error: fnError } = await supabase.functions.invoke("emitir-nfse", {
+        body: {
+          nota_id: nota.id,
+          senha_certificado: senhaCertificado,
+          ambiente,
+        },
+      });
+
+      if (fnError) {
+        toast.error("Erro na comunicação: " + fnError.message);
+        setResultado({ success: false, erros: [{ mensagem: fnError.message }] });
+      } else if (fnData?.success) {
+        toast.success("NFS-e emitida com sucesso!");
+        setResultado(fnData);
+      } else if (fnData?.error) {
+        toast.error(fnData.error);
+        setResultado({ success: false, erros: [{ mensagem: fnData.error }] });
+      } else {
+        setResultado(fnData);
+        if (fnData?.erros) {
+          toast.error("NFS-e rejeitada pela Sefin Nacional");
+        }
+      }
+    } catch (err: any) {
+      toast.error("Erro inesperado: " + err.message);
+      setResultado({ success: false, erros: [{ mensagem: err.message }] });
+    }
 
     setLoading(false);
-    if (error) {
-      toast.error("Erro ao emitir nota: " + error.message);
-    } else {
-      toast.success("NFS-e emitida com sucesso!");
-      navigate("/notas");
-    }
   };
 
   return (
@@ -110,153 +179,113 @@ export default function EmitirNFSe() {
       <div>
         <h1 className="text-2xl font-display font-bold text-foreground">Emitir NFS-e</h1>
         <p className="text-muted-foreground text-sm mt-1">
-          Preencha os dados para emissão da nota fiscal de serviço eletrônica
+          Preencha os dados para emissão da nota fiscal de serviço eletrônica via Sefin Nacional
         </p>
       </div>
 
+      {resultado && (
+        <Card className={`border ${resultado.success ? "border-green-500/50 bg-green-50/50 dark:bg-green-950/20" : "border-destructive/50 bg-destructive/5"}`}>
+          <CardContent className="pt-4">
+            {resultado.success ? (
+              <div className="flex items-start gap-3">
+                <CheckCircle className="h-5 w-5 text-green-600 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold text-sm text-green-800 dark:text-green-300">NFS-e emitida com sucesso!</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Chave de acesso: <code className="bg-muted px-1 rounded">{resultado.chaveAcesso}</code>
+                  </p>
+                  {resultado.alertas?.length > 0 && (
+                    <div className="mt-2">
+                      <p className="text-xs font-medium">Alertas:</p>
+                      {resultado.alertas.map((a: any, i: number) => (
+                        <p key={i} className="text-xs text-muted-foreground">{a.mensagem || a.descricao}</p>
+                      ))}
+                    </div>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => navigate("/notas")}
+                  >
+                    Ver notas emitidas
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="h-5 w-5 text-destructive mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold text-sm text-destructive">Erro na emissão</p>
+                  {resultado.erros?.map((e: any, i: number) => (
+                    <p key={i} className="text-xs text-muted-foreground mt-1">
+                      {e.codigo && <span className="font-mono">[{e.codigo}]</span>} {e.mensagem || e.descricao || JSON.stringify(e)}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Ambiente & Certificado */}
         <Card className="border border-border">
           <CardHeader>
-            <CardTitle className="text-base font-display">Dados do Tomador</CardTitle>
+            <CardTitle className="text-base font-display flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-primary" />
+              Ambiente e Certificado
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label>CPF/CNPJ *</Label>
-                <Input placeholder="000.000.000-00" value={form.tomador_doc} onChange={set("tomador_doc")} required />
-              </div>
-              <div className="space-y-2">
-                <Label>Nome / Razão Social *</Label>
-                <Input placeholder="Nome completo ou razão social" value={form.tomador_nome} onChange={set("tomador_nome")} required />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label>E-mail</Label>
-                <Input type="email" placeholder="email@exemplo.com" value={form.tomador_email} onChange={set("tomador_email")} />
-              </div>
-              <div className="space-y-2">
-                <Label>Telefone</Label>
-                <Input placeholder="(00) 00000-0000" value={form.tomador_telefone} onChange={set("tomador_telefone")} />
-              </div>
-              <div className="space-y-2">
-                <Label>Inscrição Municipal</Label>
-                <Input placeholder="Opcional" value={form.tomador_inscricao_municipal} onChange={set("tomador_inscricao_municipal")} />
-              </div>
-            </div>
-            <Separator />
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="space-y-2 md:col-span-2">
-                <Label>Endereço</Label>
-                <Input placeholder="Rua, Av..." value={form.tomador_endereco} onChange={set("tomador_endereco")} />
-              </div>
-              <div className="space-y-2">
-                <Label>Número</Label>
-                <Input placeholder="Nº" value={form.tomador_numero} onChange={set("tomador_numero")} />
-              </div>
-              <div className="space-y-2">
-                <Label>Complemento</Label>
-                <Input placeholder="Apto, Sala..." value={form.tomador_complemento} onChange={set("tomador_complemento")} />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label>Bairro</Label>
-                <Input placeholder="Bairro" value={form.tomador_bairro} onChange={set("tomador_bairro")} />
-              </div>
-              <div className="space-y-2">
-                <Label>Cidade</Label>
-                <Input placeholder="Cidade" value={form.tomador_cidade} onChange={set("tomador_cidade")} />
-              </div>
-              <div className="space-y-2">
-                <Label>UF</Label>
-                <Select value={form.tomador_uf} onValueChange={(v) => setForm((f) => ({ ...f, tomador_uf: v }))}>
-                  <SelectTrigger><SelectValue placeholder="UF" /></SelectTrigger>
+                <Label>Ambiente de emissão</Label>
+                <Select value={ambiente} onValueChange={(v) => setAmbiente(v as any)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
                   <SelectContent>
-                    {UF_LIST.map((uf) => <SelectItem key={uf} value={uf}>{uf}</SelectItem>)}
+                    <SelectItem value="homologacao">
+                      🧪 Homologação (testes)
+                    </SelectItem>
+                    <SelectItem value="producao">
+                      🏢 Produção (real)
+                    </SelectItem>
                   </SelectContent>
                 </Select>
+                {ambiente === "homologacao" && (
+                  <p className="text-xs text-muted-foreground">
+                    Notas emitidas em homologação não têm validade fiscal
+                  </p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label>Senha do certificado digital *</Label>
+                <Input
+                  type="password"
+                  placeholder="Senha do seu certificado A1"
+                  value={senhaCertificado}
+                  onChange={(e) => setSenhaCertificado(e.target.value)}
+                  required
+                />
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border border-border">
-          <CardHeader>
-            <CardTitle className="text-base font-display">Dados do Serviço</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Código do Serviço (LC 116)</Label>
-                <Input placeholder="Ex: 1.01" value={form.servico_codigo} onChange={set("servico_codigo")} />
-              </div>
-              <div className="space-y-2">
-                <Label>CNAE</Label>
-                <Input placeholder="Ex: 6201-5/00" value={form.servico_cnae} onChange={set("servico_cnae")} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>Discriminação do Serviço *</Label>
-              <Textarea placeholder="Descreva o serviço prestado..." rows={4} value={form.servico_discriminacao} onChange={set("servico_discriminacao")} required />
-            </div>
-          </CardContent>
-        </Card>
+        <TomadorForm form={form} set={set} setForm={setForm} ufList={UF_LIST} />
+        <ServicoForm form={form} set={set} />
+        <ValoresForm form={form} set={set} setForm={setForm} />
 
-        <Card className="border border-border">
-          <CardHeader>
-            <CardTitle className="text-base font-display">Valores e Tributos</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label>Valor do Serviço (R$) *</Label>
-                <Input placeholder="0,00" value={form.valor_servico} onChange={set("valor_servico")} required />
-              </div>
-              <div className="space-y-2">
-                <Label>Deduções (R$)</Label>
-                <Input placeholder="0,00" value={form.valor_deducoes} onChange={set("valor_deducoes")} />
-              </div>
-              <div className="space-y-2">
-                <Label>Alíquota ISS (%)</Label>
-                <Input placeholder="Ex: 5.00" value={form.aliquota_iss} onChange={set("aliquota_iss")} />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="space-y-2">
-                <Label>PIS (R$)</Label>
-                <Input placeholder="0,00" value={form.valor_pis} onChange={set("valor_pis")} />
-              </div>
-              <div className="space-y-2">
-                <Label>COFINS (R$)</Label>
-                <Input placeholder="0,00" value={form.valor_cofins} onChange={set("valor_cofins")} />
-              </div>
-              <div className="space-y-2">
-                <Label>INSS (R$)</Label>
-                <Input placeholder="0,00" value={form.valor_inss} onChange={set("valor_inss")} />
-              </div>
-              <div className="space-y-2">
-                <Label>IR (R$)</Label>
-                <Input placeholder="0,00" value={form.valor_ir} onChange={set("valor_ir")} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>ISS Retido?</Label>
-              <Select value={form.iss_retido} onValueChange={(v) => setForm((f) => ({ ...f, iss_retido: v }))}>
-                <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="nao">Não</SelectItem>
-                  <SelectItem value="sim">Sim</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </CardContent>
-        </Card>
-
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-3">
+          <Badge variant="outline" className="self-center">
+            {ambiente === "homologacao" ? "🧪 Homologação" : "🏢 Produção"}
+          </Badge>
           <Button type="submit" disabled={loading} className="gap-2">
             <Send className="h-4 w-4" />
-            {loading ? "Emitindo..." : "Emitir NFS-e"}
+            {loading ? "Emitindo via Sefin Nacional..." : "Emitir NFS-e"}
           </Button>
         </div>
       </form>
