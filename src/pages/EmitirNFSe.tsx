@@ -184,13 +184,13 @@ export default function EmitirNFSe() {
       </div>
 
       {resultado && (
-        <Card className={`border ${resultado.success ? "border-green-500/50 bg-green-50/50 dark:bg-green-950/20" : "border-destructive/50 bg-destructive/5"}`}>
+        <Card className={`border ${resultado.success ? "border-primary/50 bg-primary/5" : "border-destructive/50 bg-destructive/5"}`}>
           <CardContent className="pt-4">
             {resultado.success ? (
               <div className="flex items-start gap-3">
-                <CheckCircle className="h-5 w-5 text-green-600 mt-0.5 shrink-0" />
+                <CheckCircle className="h-5 w-5 text-primary mt-0.5 shrink-0" />
                 <div>
-                  <p className="font-semibold text-sm text-green-800 dark:text-green-300">NFS-e emitida com sucesso!</p>
+                  <p className="font-semibold text-sm text-foreground">NFS-e emitida com sucesso!</p>
                   <p className="text-xs text-muted-foreground mt-1">
                     Chave de acesso: <code className="bg-muted px-1 rounded">{resultado.chaveAcesso}</code>
                   </p>
