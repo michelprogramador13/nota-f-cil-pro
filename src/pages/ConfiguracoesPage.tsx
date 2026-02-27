@@ -28,8 +28,9 @@ export default function ConfiguracoesPage() {
 
   const [form, setForm] = useState({
     cnpj: "", inscricao_municipal: "", razao_social: "", nome_fantasia: "",
-    endereco: "", numero: "", bairro: "", cidade: "", cep: "",
+    endereco: "", numero: "", bairro: "", cidade: "", cep: "", uf: "",
     email: "", telefone: "", regime_tributario: "", natureza_operacao: "",
+    codigo_ibge_municipio: "",
   });
 
   useEffect(() => {
