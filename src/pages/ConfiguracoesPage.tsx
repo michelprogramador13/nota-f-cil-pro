@@ -139,8 +139,21 @@ export default function ConfiguracoesPage() {
                 <Input placeholder="Cidade" value={form.cidade} onChange={set("cidade")} />
               </div>
               <div className="space-y-2">
+                <Label>UF</Label>
+                <Input placeholder="SP" maxLength={2} value={form.uf} onChange={set("uf")} />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
                 <Label>CEP</Label>
                 <Input placeholder="00000-000" value={form.cep} onChange={set("cep")} />
+              </div>
+              <div className="space-y-2">
+                <Label>Código IBGE do Município *</Label>
+                <Input placeholder="Ex: 3550308 (São Paulo)" value={form.codigo_ibge_municipio} onChange={set("codigo_ibge_municipio")} />
+                <p className="text-xs text-muted-foreground">
+                  7 dígitos. Consulte em <a href="https://www.ibge.gov.br/explica/codigos-dos-municipios.php" target="_blank" rel="noopener noreferrer" className="underline text-primary">ibge.gov.br</a>
+                </p>
               </div>
             </div>
             <Separator />
