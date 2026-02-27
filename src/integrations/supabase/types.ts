@@ -152,6 +152,7 @@ export type Database = {
           cep: string | null
           cidade: string | null
           cnpj: string | null
+          codigo_ibge_municipio: string | null
           complemento: string | null
           created_at: string
           email: string | null
@@ -173,6 +174,7 @@ export type Database = {
           cep?: string | null
           cidade?: string | null
           cnpj?: string | null
+          codigo_ibge_municipio?: string | null
           complemento?: string | null
           created_at?: string
           email?: string | null
@@ -194,6 +196,7 @@ export type Database = {
           cep?: string | null
           cidade?: string | null
           cnpj?: string | null
+          codigo_ibge_municipio?: string | null
           complemento?: string | null
           created_at?: string
           email?: string | null
