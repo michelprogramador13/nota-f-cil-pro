@@ -45,10 +45,12 @@ export default function ConfiguracoesPage() {
         bairro: profile.bairro || "",
         cidade: profile.cidade || "",
         cep: profile.cep || "",
+        uf: profile.uf || "",
         email: profile.email || "",
         telefone: profile.telefone || "",
         regime_tributario: profile.regime_tributario || "",
         natureza_operacao: profile.natureza_operacao || "",
+        codigo_ibge_municipio: (profile as any).codigo_ibge_municipio || "",
       });
     }
   }, [profile]);
