@@ -1,1 +1,4 @@
 project_id = "pdddfupnpxqikplqqgyr"
+
+[functions.emitir-nfse]
+verify_jwt = false
