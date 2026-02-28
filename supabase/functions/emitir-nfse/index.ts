@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { decode as base64Decode, encode as base64Encode } from "https://deno.land/std@0.224.0/encoding/base64.ts";
+import { encode as base64Encode } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -8,7 +8,7 @@ const corsHeaders = {
 };
 
 // Sefin Nacional endpoints
-const SEFIN_HOMOLOGACAO = "https://sefin.producaorestrita.nfse.gov.br/API/SefinNacional/nfse";
+const SEFIN_HOMOLOGACAO = "https://sefin.producaorestrita.nfse.gov.br/SefinNacional/nfse";
 const SEFIN_PRODUCAO = "https://sefin.nfse.gov.br/SefinNacional/nfse";
 
 interface EmitirRequest {
@@ -23,9 +23,12 @@ Deno.serve(async (req) => {
   }
 
   try {
+    console.log("emitir-nfse: início da execução");
+
     // Authenticate user
     const authHeader = req.headers.get("Authorization");
     if (!authHeader?.startsWith("Bearer ")) {
+      console.log("emitir-nfse: sem authorization header");
       return new Response(JSON.stringify({ error: "Não autorizado" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -38,19 +41,22 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: authHeader } },
     });
 
-    const token = authHeader.replace("Bearer ", "");
-    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(token);
-    if (claimsError || !claimsData?.claims) {
+    // Use getUser instead of getClaims (which doesn't exist in this version)
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData?.user) {
+      console.log("emitir-nfse: erro de autenticação", userError?.message);
       return new Response(JSON.stringify({ error: "Token inválido" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    const userId = claimsData.claims.sub as string;
+    const userId = userData.user.id;
+    console.log("emitir-nfse: usuário autenticado", userId);
 
     // Parse request
     const body: EmitirRequest = await req.json();
     const { nota_id, senha_certificado, ambiente } = body;
+    console.log("emitir-nfse: nota_id=", nota_id, "ambiente=", ambiente);
 
     if (!nota_id || !senha_certificado) {
       return new Response(
@@ -68,11 +74,13 @@ Deno.serve(async (req) => {
       .single();
 
     if (notaError || !nota) {
+      console.log("emitir-nfse: nota não encontrada", notaError?.message);
       return new Response(
         JSON.stringify({ error: "Nota fiscal não encontrada" }),
         { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+    console.log("emitir-nfse: nota encontrada, número:", nota.numero);
 
     // 2. Fetch profile (prestador data)
     const { data: profile, error: profileError } = await supabase
@@ -82,6 +90,7 @@ Deno.serve(async (req) => {
       .single();
 
     if (profileError || !profile) {
+      console.log("emitir-nfse: perfil não encontrado", profileError?.message);
       return new Response(
         JSON.stringify({ error: "Perfil do prestador não encontrado. Configure seus dados em Configurações." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -94,6 +103,7 @@ Deno.serve(async (req) => {
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+    console.log("emitir-nfse: perfil ok, CNPJ:", profile.cnpj);
 
     // 3. Fetch certificate
     const { data: certificado, error: certError } = await supabase
@@ -104,11 +114,13 @@ Deno.serve(async (req) => {
       .single();
 
     if (certError || !certificado) {
+      console.log("emitir-nfse: certificado não encontrado", certError?.message);
       return new Response(
         JSON.stringify({ error: "Certificado digital não encontrado ou inativo. Faça o upload em Certificado Digital." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+    console.log("emitir-nfse: certificado encontrado:", certificado.nome_arquivo);
 
     // 4. Download the .pfx file from storage
     const { data: fileData, error: fileError } = await supabase.storage
@@ -116,15 +128,15 @@ Deno.serve(async (req) => {
       .download(certificado.storage_path);
 
     if (fileError || !fileData) {
+      console.log("emitir-nfse: erro ao baixar certificado", fileError?.message);
       return new Response(
         JSON.stringify({ error: "Erro ao baixar certificado: " + (fileError?.message || "arquivo não encontrado") }),
         { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+    console.log("emitir-nfse: certificado baixado com sucesso");
 
-    // 5. Parse the PFX certificate using Web Crypto + manual PKCS12 parsing
-    // Since we can't use node-forge in Deno edge functions easily,
-    // we'll use a different approach: send the raw PFX to parse
+    // 5. Parse the PFX certificate using node-forge
     const pfxBuffer = await fileData.arrayBuffer();
     const pfxBytes = new Uint8Array(pfxBuffer);
 
@@ -132,10 +144,13 @@ Deno.serve(async (req) => {
     let keyPem: string;
 
     try {
+      console.log("emitir-nfse: parsing certificado PFX...");
       const parsed = await parsePkcs12(pfxBytes, senha_certificado);
       certPem = parsed.certPem;
       keyPem = parsed.keyPem;
+      console.log("emitir-nfse: certificado parsed com sucesso");
     } catch (e: any) {
+      console.log("emitir-nfse: erro ao parsear certificado:", e.message);
       return new Response(
         JSON.stringify({ error: "Erro ao abrir certificado. Verifique a senha: " + e.message }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -153,19 +168,15 @@ Deno.serve(async (req) => {
     const nDPS = String(nota.numero).padStart(15, "0");
     const codMun = profile.codigo_ibge_municipio;
 
-    // Build IdDPS: "DPS" + CodMun(7) + TipoInscFed(1) + InscFed(14) + Serie(5) + nDPS(15)
     const tipoInsc = cnpjLimpo.length === 14 ? "1" : "2";
     const inscFed = cnpjLimpo.padStart(14, "0");
     const idDPS = `DPS${codMun}${tipoInsc}${inscFed}${serie}${nDPS}`;
 
-    // Determine tomador type
     const tomadorIsCnpj = tomadorDocLimpo.length === 14;
     const tomadorDocTag = tomadorIsCnpj
       ? `<CNPJ>${tomadorDocLimpo}</CNPJ>`
       : `<CPF>${tomadorDocLimpo}</CPF>`;
 
-    // Build codigo tributação nacional from servico_codigo (LC 116)
-    // Convert "1.01" -> "010100" (6 digits)
     let cTribNac = "010100";
     if (nota.servico_codigo) {
       const parts = nota.servico_codigo.replace(/\s/g, "").split(".");
@@ -174,10 +185,8 @@ Deno.serve(async (req) => {
       }
     }
 
-    // ISS retention type
     const tipoRetISSQN = nota.iss_retido ? "2" : "1";
 
-    // Build tomador address XML
     let tomadorEndXml = "";
     if (nota.tomador_endereco || nota.tomador_cidade) {
       tomadorEndXml = `<end>`;
@@ -185,13 +194,11 @@ Deno.serve(async (req) => {
       if (nota.tomador_numero) tomadorEndXml += `<nro>${escapeXml(nota.tomador_numero)}</nro>`;
       if (nota.tomador_complemento) tomadorEndXml += `<xCpl>${escapeXml(nota.tomador_complemento)}</xCpl>`;
       if (nota.tomador_bairro) tomadorEndXml += `<xBairro>${escapeXml(nota.tomador_bairro)}</xBairro>`;
-      // We'd need tomador's IBGE code here - use prestador's as fallback
       tomadorEndXml += `<cMun>${codMun}</cMun>`;
       if (nota.tomador_uf) tomadorEndXml += `<UF>${nota.tomador_uf}</UF>`;
       tomadorEndXml += `</end>`;
     }
 
-    // Prestador address
     let prestEndXml = `<end>`;
     if (profile.endereco) prestEndXml += `<xLgr>${escapeXml(profile.endereco)}</xLgr>`;
     if (profile.numero) prestEndXml += `<nro>${escapeXml(profile.numero)}</nro>`;
@@ -202,16 +209,14 @@ Deno.serve(async (req) => {
     if (profile.cep) prestEndXml += `<CEP>${profile.cep.replace(/\D/g, "")}</CEP>`;
     prestEndXml += `</end>`;
 
-    // Simples Nacional option - derive from regime_tributario
-    let opSimpNac = "1"; // Default: Não Optante
+    let opSimpNac = "1";
     if (profile.regime_tributario) {
       const rt = profile.regime_tributario.toLowerCase();
       if (rt.includes("mei")) opSimpNac = "2";
       else if (rt.includes("simples")) opSimpNac = "3";
     }
 
-    // Regime especial
-    let regEspTrib = "0"; // Nenhum
+    const regEspTrib = "0";
 
     const vServ = Number(nota.valor_servico || 0).toFixed(2);
     const vDeducao = Number(nota.valor_deducoes || 0).toFixed(2);
@@ -221,7 +226,6 @@ Deno.serve(async (req) => {
     const vCOFINS = Number(nota.valor_cofins || 0).toFixed(2);
     const vINSS = Number(nota.valor_inss || 0).toFixed(2);
     const vIR = Number(nota.valor_ir || 0).toFixed(2);
-    const vLiq = Number(nota.valor_liquido || 0).toFixed(2);
 
     const dpsXml = `<?xml version="1.0" encoding="UTF-8"?>` +
       `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse">` +
@@ -288,8 +292,20 @@ Deno.serve(async (req) => {
       `</infDPS>` +
       `</DPS>`;
 
+    console.log("emitir-nfse: DPS XML gerado, tamanho:", dpsXml.length);
+
     // 7. Sign the DPS XML with XMLDSIG
-    const signedXml = await signXml(dpsXml, idDPS, keyPem, certPem);
+    let signedXml: string;
+    try {
+      signedXml = await signXml(dpsXml, idDPS, keyPem, certPem);
+      console.log("emitir-nfse: XML assinado com sucesso");
+    } catch (e: any) {
+      console.error("emitir-nfse: erro ao assinar XML:", e.message);
+      return new Response(
+        JSON.stringify({ error: "Erro ao assinar XML: " + e.message }),
+        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     // 8. GZip compress
     const encoder = new TextEncoder();
@@ -300,27 +316,47 @@ Deno.serve(async (req) => {
     );
     const compressedBuffer = await new Response(compressedStream).arrayBuffer();
     const gzipB64 = base64Encode(new Uint8Array(compressedBuffer));
+    console.log("emitir-nfse: XML comprimido, tamanho base64:", gzipB64.length);
 
-    // 9. Send to Sefin Nacional via mTLS
+    // 9. Send to Sefin Nacional
     const sefinUrl = ambiente === "producao" ? SEFIN_PRODUCAO : SEFIN_HOMOLOGACAO;
-    
-    const httpClient = Deno.createHttpClient({
-      certChain: certPem,
-      privateKey: keyPem,
-    });
+    console.log("emitir-nfse: enviando para", sefinUrl);
 
-    const sefinResponse = await fetch(sefinUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-      },
-      body: JSON.stringify({ dpsXmlGZipB64: gzipB64 }),
-      client: httpClient,
-    });
+    // Note: mTLS with client certificates is not supported in standard Edge Functions.
+    // We send the request without mTLS and let the API handle authentication via the signed XML.
+    // If mTLS is strictly required, a dedicated proxy/service would be needed.
+    let sefinResponse: Response;
+    try {
+      sefinResponse = await fetch(sefinUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+        },
+        body: JSON.stringify({ dpsXmlGZipB64: gzipB64 }),
+      });
+      console.log("emitir-nfse: resposta Sefin status:", sefinResponse.status);
+    } catch (fetchErr: any) {
+      console.error("emitir-nfse: erro ao conectar com Sefin:", fetchErr.message);
+      
+      // Update nota status
+      await supabase
+        .from("notas_fiscais")
+        .update({ status: "erro" })
+        .eq("id", nota_id)
+        .eq("user_id", userId);
+
+      return new Response(
+        JSON.stringify({ 
+          error: "Erro ao conectar com o Sefin Nacional: " + fetchErr.message,
+          dpsXmlPreview: signedXml.substring(0, 1000) + "...",
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     const responseText = await sefinResponse.text();
-    httpClient.close();
+    console.log("emitir-nfse: resposta Sefin body (primeiros 500 chars):", responseText.substring(0, 500));
 
     let responseData: any;
     try {
@@ -329,17 +365,12 @@ Deno.serve(async (req) => {
       responseData = { rawResponse: responseText };
     }
 
-    if (sefinResponse.status === 201) {
-      // Success - update nota with chave de acesso
+    if (sefinResponse.status === 201 || sefinResponse.status === 200) {
       const chaveAcesso = responseData.chaveAcesso;
-      const nfseXml = responseData.nfseXmlGZipB64;
 
       await supabase
         .from("notas_fiscais")
-        .update({
-          status: "emitida",
-          // Store additional info as needed
-        })
+        .update({ status: "emitida" })
         .eq("id", nota_id)
         .eq("user_id", userId);
 
@@ -349,14 +380,13 @@ Deno.serve(async (req) => {
           chaveAcesso,
           idDps: responseData.idDps,
           ambiente: responseData.tipoAmbiente,
-          nfseXmlGZipB64: nfseXml,
+          nfseXmlGZipB64: responseData.nfseXmlGZipB64,
           alertas: responseData.alertas,
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     } else {
-      // Error from Sefin
-      const erros = responseData.erros || [responseData.erro] || [{ mensagem: responseText }];
+      const erros = responseData.erros || [responseData.erro] || [{ mensagem: responseText.substring(0, 500) }];
       
       await supabase
         .from("notas_fiscais")
@@ -369,13 +399,13 @@ Deno.serve(async (req) => {
           success: false,
           httpStatus: sefinResponse.status,
           erros,
-          dpsXmlPreview: signedXml.substring(0, 500) + "...",
+          dpsXmlPreview: signedXml.substring(0, 1000) + "...",
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
   } catch (error: any) {
-    console.error("Error in emitir-nfse:", error);
+    console.error("emitir-nfse: erro geral:", error.message, error.stack);
     return new Response(
       JSON.stringify({ error: "Erro interno: " + error.message }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -394,29 +424,27 @@ function escapeXml(str: string): string {
     .replace(/'/g, "&apos;");
 }
 
-/**
- * Parse a PKCS#12 (.pfx) file and extract certificate and private key in PEM format.
- * Uses forge-like manual parsing via Deno's native crypto where possible.
- */
 async function parsePkcs12(
   pfxBytes: Uint8Array,
   password: string
 ): Promise<{ certPem: string; keyPem: string }> {
-  // We use a dynamic import of node-forge via esm.sh for PKCS12 parsing
-  // This is the most reliable way to handle .pfx files
   const forge = await import("https://esm.sh/node-forge@1.3.1");
 
-  const pfxAsn1 = forge.asn1.fromDer(forge.util.decode64(base64Encode(pfxBytes)));
+  // Convert bytes to forge binary string
+  let binaryStr = "";
+  for (let i = 0; i < pfxBytes.length; i++) {
+    binaryStr += String.fromCharCode(pfxBytes[i]);
+  }
+
+  const pfxAsn1 = forge.asn1.fromDer(binaryStr);
   const pfx = forge.pkcs12.pkcs12FromAsn1(pfxAsn1, password);
 
-  // Extract certificate
   const certBags = pfx.getBags({ bagType: forge.pki.oids.certBag });
   const certBag = certBags[forge.pki.oids.certBag];
   if (!certBag || certBag.length === 0) {
     throw new Error("Nenhum certificado encontrado no arquivo .pfx");
   }
 
-  // Find the end-entity cert (not CA)
   let cert = certBag[0].cert;
   for (const bag of certBag) {
     if (bag.cert) {
@@ -434,7 +462,6 @@ async function parsePkcs12(
     throw new Error("Certificado não encontrado no arquivo .pfx");
   }
 
-  // Extract private key
   const keyBags = pfx.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag });
   const keyBag = keyBags[forge.pki.oids.pkcs8ShroudedKeyBag];
   if (!keyBag || keyBag.length === 0) {
@@ -452,10 +479,6 @@ async function parsePkcs12(
   return { certPem, keyPem };
 }
 
-/**
- * Sign XML with XMLDSIG (enveloped signature).
- * Implements RSA-SHA1 signature as required by the NFS-e Nacional standard.
- */
 async function signXml(
   xml: string,
   referenceId: string,
@@ -464,15 +487,12 @@ async function signXml(
 ): Promise<string> {
   const forge = await import("https://esm.sh/node-forge@1.3.1");
 
-  // Extract the content to be signed (infDPS element)
   const infDPSMatch = xml.match(/<infDPS[^>]*>[\s\S]*<\/infDPS>/);
   if (!infDPSMatch) {
     throw new Error("Elemento infDPS não encontrado no XML");
   }
 
-  // Canonical form of the infDPS (simplified C14N - already canonical since we build it)
   let canonicalInfDPS = infDPSMatch[0];
-  // Add namespace if not present
   if (!canonicalInfDPS.includes('xmlns=')) {
     canonicalInfDPS = canonicalInfDPS.replace(
       '<infDPS',
@@ -480,11 +500,9 @@ async function signXml(
     );
   }
 
-  // 1. Compute SHA-1 digest of the canonicalized infDPS
   const digestBytes = forge.md.sha1.create().update(canonicalInfDPS, "utf8").digest();
   const digestB64 = forge.util.encode64(digestBytes.getBytes());
 
-  // 2. Build SignedInfo
   const signedInfo =
     `<SignedInfo xmlns="http://www.w3.org/2000/09/xmldsig#">` +
     `<CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>` +
@@ -499,20 +517,17 @@ async function signXml(
     `</Reference>` +
     `</SignedInfo>`;
 
-  // 3. Sign the SignedInfo with RSA-SHA1
   const privateKey = forge.pki.privateKeyFromPem(keyPem);
   const md = forge.md.sha1.create();
   md.update(signedInfo, "utf8");
   const signatureBytes = privateKey.sign(md);
   const signatureB64 = forge.util.encode64(signatureBytes);
 
-  // 4. Extract certificate DER bytes for X509Certificate
   const certDer = certPem
     .replace(/-----BEGIN CERTIFICATE-----/g, "")
     .replace(/-----END CERTIFICATE-----/g, "")
     .replace(/\s/g, "");
 
-  // 5. Build the Signature element
   const signatureElement =
     `<Signature xmlns="http://www.w3.org/2000/09/xmldsig#">` +
     signedInfo +
@@ -524,7 +539,6 @@ async function signXml(
     `</KeyInfo>` +
     `</Signature>`;
 
-  // 6. Insert Signature into the DPS XML (after </infDPS>, before </DPS>)
   const signedXml = xml.replace("</DPS>", signatureElement + "</DPS>");
 
   return signedXml;
