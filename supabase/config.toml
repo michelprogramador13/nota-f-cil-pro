@@ -1,4 +1,7 @@
-project_id = "pdddfupnpxqikplqqgyr"
+project_id = "hpqmtoxzwvqphoiptyxu"
 
 [functions.emitir-nfse]
+verify_jwt = false
+
+[functions.validar-certificado]
 verify_jwt = false

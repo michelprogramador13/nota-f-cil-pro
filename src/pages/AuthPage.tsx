@@ -31,8 +31,8 @@ export default function AuthPage() {
         if (error) throw error;
         toast.success("Conta criada! Verifique seu e-mail para confirmar.");
       }
-    } catch (error: any) {
-      toast.error(error.message || "Erro ao autenticar");
+    } catch (error: unknown) {
+      toast.error((error as Error).message || "Erro ao autenticar");
     } finally {
       setLoading(false);
     }

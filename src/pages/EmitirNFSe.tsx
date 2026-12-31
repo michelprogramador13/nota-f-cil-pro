@@ -12,11 +12,20 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Send, ShieldCheck, AlertTriangle, CheckCircle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { chamarFuncao } from "@/lib/functions";
 import TomadorForm from "@/components/nfse/TomadorForm";
 import ServicoForm from "@/components/nfse/ServicoForm";
 import ValoresForm from "@/components/nfse/ValoresForm";
 
 const UF_LIST = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
+
+type ResultadoEmissao = {
+  success?: boolean;
+  error?: string;
+  chaveAcesso?: string;
+  alertas?: { mensagem?: string; descricao?: string }[];
+  erros?: { codigo?: string; mensagem?: string; descricao?: string }[];
+};
 
 export type NFSeFormData = {
   tomador_doc: string;
@@ -30,9 +39,13 @@ export type NFSeFormData = {
   tomador_bairro: string;
   tomador_cidade: string;
   tomador_uf: string;
+  tomador_cep: string;
   servico_codigo: string;
   servico_cnae: string;
   servico_discriminacao: string;
+  servico_nbs: string;
+  ibscbs_ind_op: string;
+  ibscbs_class_trib: string;
   valor_servico: string;
   valor_deducoes: string;
   aliquota_iss: string;
@@ -49,7 +62,7 @@ export default function EmitirNFSe() {
   const [loading, setLoading] = useState(false);
   const [senhaCertificado, setSenhaCertificado] = useState("");
   const [ambiente, setAmbiente] = useState<"homologacao" | "producao">("homologacao");
-  const [resultado, setResultado] = useState<any>(null);
+  const [resultado, setResultado] = useState<ResultadoEmissao | null>(null);
 
   const [form, setForm] = useState<NFSeFormData>({
     tomador_doc: "",
@@ -63,9 +76,13 @@ export default function EmitirNFSe() {
     tomador_bairro: "",
     tomador_cidade: "",
     tomador_uf: "",
+    tomador_cep: "",
     servico_codigo: "",
     servico_cnae: "",
     servico_discriminacao: "",
+    servico_nbs: "",
+    ibscbs_ind_op: "",
+    ibscbs_class_trib: "",
     valor_servico: "",
     valor_deducoes: "",
     aliquota_iss: "",
@@ -84,6 +101,40 @@ export default function EmitirNFSe() {
     if (!user) return;
     if (!form.tomador_doc || !form.tomador_nome || !form.servico_discriminacao) {
       toast.error("Preencha os campos obrigatórios");
+      return;
+    }
+
+    const docDigitos = form.tomador_doc.replace(/\D/g, "");
+    if (docDigitos.length !== 11 && docDigitos.length !== 14) {
+      toast.error("O CPF do tomador deve ter 11 dígitos, ou o CNPJ, 14.");
+      return;
+    }
+    const servicoDigitos = form.servico_codigo.replace(/\D/g, "");
+    if (servicoDigitos.length !== 6) {
+      toast.error("Informe o código do serviço com 6 dígitos (ex.: 14.01.01).");
+      return;
+    }
+    const nbsDigitos = form.servico_nbs.replace(/\D/g, "");
+    const indOpDigitos = form.ibscbs_ind_op.replace(/\D/g, "");
+    const classTribDigitos = form.ibscbs_class_trib.replace(/\D/g, "");
+    if (nbsDigitos || indOpDigitos || classTribDigitos) {
+      if (nbsDigitos.length !== 9 || indOpDigitos.length !== 6 || classTribDigitos.length !== 6) {
+        toast.error("Para IBS/CBS, preencha os três códigos: NBS (9 dígitos), indicador da operação (6) e classificação tributária (6) — ou deixe os três em branco.");
+        return;
+      }
+    }
+    const enderecoCampos = [
+      form.tomador_endereco, form.tomador_numero, form.tomador_bairro,
+      form.tomador_cidade, form.tomador_uf, form.tomador_cep,
+    ];
+    const temEndereco = enderecoCampos.some((v) => v.trim());
+    if (!temEndereco) {
+      if (form.iss_retido === "sim") {
+        toast.error("Com ISS retido, informe o endereço completo do tomador (endereço, número, bairro, cidade, UF e CEP).");
+        return;
+      }
+    } else if (enderecoCampos.some((v) => !v.trim()) || form.tomador_cep.replace(/\D/g, "").length !== 8) {
+      toast.error("Endereço do tomador incompleto: informe endereço, número, bairro, cidade, UF e CEP (8 dígitos).");
       return;
     }
     if (!senhaCertificado) {
@@ -119,9 +170,13 @@ export default function EmitirNFSe() {
       tomador_bairro: form.tomador_bairro || null,
       tomador_cidade: form.tomador_cidade || null,
       tomador_uf: form.tomador_uf || null,
+      tomador_cep: form.tomador_cep || null,
       servico_codigo: form.servico_codigo || null,
       servico_cnae: form.servico_cnae || null,
       servico_discriminacao: form.servico_discriminacao,
+      servico_nbs: form.servico_nbs || null,
+      ibscbs_ind_op: form.ibscbs_ind_op || null,
+      ibscbs_class_trib: form.ibscbs_class_trib || null,
       valor_servico: valorServico,
       valor_deducoes: deducoes,
       aliquota_iss: aliquotaIss,
@@ -143,32 +198,42 @@ export default function EmitirNFSe() {
 
     // 2. Call the edge function to emit via Sefin Nacional
     try {
-      const { data: fnData, error: fnError } = await supabase.functions.invoke("emitir-nfse", {
-        body: {
-          nota_id: nota.id,
-          senha_certificado: senhaCertificado,
-          ambiente,
-        },
+      const resposta = await chamarFuncao("emitir-nfse", {
+        nota_id: nota.id,
+        senha_certificado: senhaCertificado,
+        ambiente,
       });
+      const fnData = resposta.data;
 
-      if (fnError) {
-        toast.error("Erro na comunicação: " + fnError.message);
-        setResultado({ success: false, erros: [{ mensagem: fnError.message }] });
+      if (!resposta.ok) {
+        const mensagem = fnData?.error || fnData?.mensagem || `O servidor respondeu com o erro ${resposta.status}.`;
+        const erros = Array.isArray(fnData?.erros) ? fnData.erros : [];
+        toast.error(mensagem);
+        setResultado({ success: false, error: mensagem, erros });
       } else if (fnData?.success) {
         toast.success("NFS-e emitida com sucesso!");
-        setResultado(fnData);
-      } else if (fnData?.error) {
-        toast.error(fnData.error);
-        setResultado({ success: false, erros: [{ mensagem: fnData.error }] });
+        setResultado({
+          success: true,
+          chaveAcesso: fnData.chaveAcesso,
+          alertas: fnData.alertas,
+        });
       } else {
-        setResultado(fnData);
-        if (fnData?.erros) {
+        const erros = Array.isArray(fnData?.erros) ? fnData.erros : [];
+        if (fnData?.error) {
+          toast.error(fnData.error);
+          setResultado({ success: false, error: fnData.error, erros });
+        } else if (erros.length) {
           toast.error("NFS-e rejeitada pela Sefin Nacional");
+          setResultado({ success: false, erros });
+        } else {
+          setResultado({ success: false, error: "A Sefin Nacional respondeu sem detalhes do resultado.", erros: [] });
+          toast.error("Não foi possível confirmar a emissão da NFS-e.");
         }
       }
-    } catch (err: any) {
-      toast.error("Erro inesperado: " + err.message);
-      setResultado({ success: false, erros: [{ mensagem: err.message }] });
+    } catch (err: unknown) {
+      const mensagem = (err as Error).message || "erro desconhecido";
+      toast.error("Erro inesperado: " + mensagem);
+      setResultado({ success: false, error: mensagem, erros: [] });
     }
 
     setLoading(false);
@@ -197,7 +262,7 @@ export default function EmitirNFSe() {
                   {resultado.alertas?.length > 0 && (
                     <div className="mt-2">
                       <p className="text-xs font-medium">Alertas:</p>
-                      {resultado.alertas.map((a: any, i: number) => (
+                      {resultado.alertas.map((a, i) => (
                         <p key={i} className="text-xs text-muted-foreground">{a.mensagem || a.descricao}</p>
                       ))}
                     </div>
@@ -217,8 +282,11 @@ export default function EmitirNFSe() {
                 <AlertTriangle className="h-5 w-5 text-destructive mt-0.5 shrink-0" />
                 <div>
                   <p className="font-semibold text-sm text-destructive">Erro na emissão</p>
-                  {resultado.erros?.map((e: any, i: number) => (
-                    <p key={i} className="text-xs text-muted-foreground mt-1">
+                  {resultado.error && (
+                    <p className="text-sm text-foreground mt-1 whitespace-pre-wrap">{resultado.error}</p>
+                  )}
+                  {resultado.erros?.map((e, i) => (
+                    <p key={i} className="text-sm text-foreground mt-1 whitespace-pre-wrap">
                       {e.codigo && <span className="font-mono">[{e.codigo}]</span>} {e.mensagem || e.descricao || JSON.stringify(e)}
                     </p>
                   ))}
@@ -242,7 +310,7 @@ export default function EmitirNFSe() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Ambiente de emissão</Label>
-                <Select value={ambiente} onValueChange={(v) => setAmbiente(v as any)}>
+                <Select value={ambiente} onValueChange={(v) => setAmbiente(v as "homologacao" | "producao")}>
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>

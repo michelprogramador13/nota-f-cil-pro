@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 
 export default function ConfiguracoesPage() {
@@ -30,7 +31,7 @@ export default function ConfiguracoesPage() {
     cnpj: "", inscricao_municipal: "", razao_social: "", nome_fantasia: "",
     endereco: "", numero: "", bairro: "", cidade: "", cep: "", uf: "",
     email: "", telefone: "", regime_tributario: "", natureza_operacao: "",
-    codigo_ibge_municipio: "",
+    codigo_ibge_municipio: "", opcao_simples: "", percentual_simples: "",
   });
 
   useEffect(() => {
@@ -50,7 +51,9 @@ export default function ConfiguracoesPage() {
         telefone: profile.telefone || "",
         regime_tributario: profile.regime_tributario || "",
         natureza_operacao: profile.natureza_operacao || "",
-        codigo_ibge_municipio: (profile as any).codigo_ibge_municipio || "",
+        codigo_ibge_municipio: profile.codigo_ibge_municipio || "",
+        opcao_simples: profile.opcao_simples || "",
+        percentual_simples: profile.percentual_simples != null ? String(profile.percentual_simples) : "",
       });
     }
   }, [profile]);
@@ -61,17 +64,31 @@ export default function ConfiguracoesPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!user) throw new Error("Não autenticado");
+      if (!form.opcao_simples) {
+        throw new Error("Escolha a opção pelo Simples Nacional (Regime normal, MEI ou Simples Nacional).");
+      }
+      let percentual: number | null = null;
+      if (form.opcao_simples === "simples") {
+        percentual = parseFloat(form.percentual_simples.replace(",", "."));
+        if (!(percentual >= 0 && percentual <= 100)) {
+          throw new Error("Informe o percentual de tributos do Simples Nacional entre 0 e 100.");
+        }
+      }
       const { error } = await supabase
         .from("profiles")
-        .update(form)
-        .eq("user_id", user.id);
+        .upsert({
+          user_id: user.id,
+          ...form,
+          opcao_simples: form.opcao_simples,
+          percentual_simples: percentual,
+        }, { onConflict: "user_id" });
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["profile"] });
       toast.success("Configurações salvas com sucesso!");
     },
-    onError: (err: any) => {
+    onError: (err: Error) => {
       toast.error("Erro ao salvar: " + err.message);
     },
   });
@@ -175,6 +192,40 @@ export default function ConfiguracoesPage() {
             <CardTitle className="text-base font-display">Regime Tributário</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label>Opção pelo Simples Nacional *</Label>
+                <Select
+                  value={form.opcao_simples}
+                  onValueChange={(v) => setForm((f) => ({ ...f, opcao_simples: v }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Selecione o regime" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="normal">Regime normal (não optante do Simples)</SelectItem>
+                    <SelectItem value="mei">MEI</SelectItem>
+                    <SelectItem value="simples">Simples Nacional (ME/EPP)</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Obrigatório para emitir a NFS-e no padrão nacional.
+                </p>
+              </div>
+              {form.opcao_simples === "simples" && (
+                <div className="space-y-2">
+                  <Label>Percentual de tributos do Simples Nacional (%) *</Label>
+                  <Input
+                    placeholder="Ex: 6.00"
+                    value={form.percentual_simples}
+                    onChange={set("percentual_simples")}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Percentual total aproximado de tributos incidentes sobre o serviço (0 a 100).
+                  </p>
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label>Regime Especial de Tributação</Label>

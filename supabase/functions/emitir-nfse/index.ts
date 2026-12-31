@@ -50,16 +50,20 @@ function lerJson(texto: string): any {
 }
 
 function listarErros(status: number, dados: any): { codigo?: string; mensagem: string }[] {
-  const lista = dados?.erros ?? dados?.erro ?? dados?.Erros;
-  const erros = (Array.isArray(lista) ? lista : lista ? [lista] : []).map((e: any) => ({
-    codigo: e.codigo ?? e.Codigo,
-    mensagem: [e.descricao ?? e.Descricao ?? e.mensagem, e.complemento ?? e.Complemento].filter(Boolean).join(" - ") ||
-      "Rejeição sem descrição",
-  }));
+  const lista = dados?.erros ?? dados?.erro ?? dados?.Erros ?? dados?.Erro;
+  const itens = Array.isArray(lista) ? lista : lista ? [lista] : [];
+  const erros = itens.map((e: any) => {
+    if (typeof e === "string") return { mensagem: e };
+    const mensagem = [e?.descricao ?? e?.Descricao ?? e?.mensagem ?? e?.Mensagem, e?.complemento ?? e?.Complemento]
+      .filter(Boolean).join(" - ");
+    return { codigo: e?.codigo ?? e?.Codigo, mensagem: mensagem || "Rejeição sem descrição" };
+  });
   if (erros.length) return erros;
   if (status === 403 || status === 496) {
     return [{ mensagem: "O governo recusou o certificado digital. Confira se é um e-CNPJ A1 ICP-Brasil válido." }];
   }
+  const texto = typeof dados === "string" ? dados : dados?.message ?? dados?.detail;
+  if (texto) return [{ mensagem: String(texto) }];
   return [{ mensagem: `O sistema do governo respondeu com o erro ${status}. Tente novamente mais tarde.` }];
 }
 
@@ -178,6 +182,7 @@ Deno.serve(async (req) => {
   } catch (e) {
     if (e instanceof DadosInvalidos) return await recusar(e.message);
     console.error("emitir-nfse: erro inesperado:", (e as Error).stack ?? e);
-    return await recusar("Erro inesperado ao preparar a nota. Nada foi enviado ao governo.", 500);
+    const motivo = ((e as Error)?.message ?? String(e)).slice(0, 500);
+    return await recusar(`Erro inesperado ao preparar a nota: ${motivo}. Nada foi enviado ao governo.`, 500);
   }
 });

@@ -58,7 +58,7 @@ export default function TomadorForm({ form, set, setForm, ufList }: Props) {
             <Input placeholder="Apto, Sala..." value={form.tomador_complemento} onChange={set("tomador_complemento")} />
           </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="space-y-2">
             <Label>Bairro</Label>
             <Input placeholder="Bairro" value={form.tomador_bairro} onChange={set("tomador_bairro")} />
@@ -75,6 +75,10 @@ export default function TomadorForm({ form, set, setForm, ufList }: Props) {
                 {ufList.map((uf) => <SelectItem key={uf} value={uf}>{uf}</SelectItem>)}
               </SelectContent>
             </Select>
+          </div>
+          <div className="space-y-2">
+            <Label>CEP</Label>
+            <Input placeholder="00000-000" maxLength={9} value={form.tomador_cep} onChange={set("tomador_cep")} />
           </div>
         </div>
       </CardContent>
