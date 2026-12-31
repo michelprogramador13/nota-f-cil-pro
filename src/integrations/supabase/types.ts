@@ -51,15 +51,23 @@ export type Database = {
       notas_fiscais: {
         Row: {
           aliquota_iss: number | null
+          ambiente: string | null
+          chave_acesso: string | null
           created_at: string
+          ibscbs_class_trib: string | null
+          ibscbs_ind_op: string | null
           id: string
           iss_retido: boolean | null
+          mensagem_erro: string | null
+          nfse_xml_gzip_b64: string | null
           numero: number
           servico_cnae: string | null
           servico_codigo: string | null
           servico_discriminacao: string
+          servico_nbs: string | null
           status: string
           tomador_bairro: string | null
+          tomador_cep: string | null
           tomador_cidade: string | null
           tomador_complemento: string | null
           tomador_doc: string
@@ -84,15 +92,23 @@ export type Database = {
         ComputedFields: never
         Insert: {
           aliquota_iss?: number | null
+          ambiente?: string | null
+          chave_acesso?: string | null
           created_at?: string
+          ibscbs_class_trib?: string | null
+          ibscbs_ind_op?: string | null
           id?: string
           iss_retido?: boolean | null
+          mensagem_erro?: string | null
+          nfse_xml_gzip_b64?: string | null
           numero?: number
           servico_cnae?: string | null
           servico_codigo?: string | null
           servico_discriminacao: string
+          servico_nbs?: string | null
           status?: string
           tomador_bairro?: string | null
+          tomador_cep?: string | null
           tomador_cidade?: string | null
           tomador_complemento?: string | null
           tomador_doc: string
@@ -116,15 +132,23 @@ export type Database = {
         }
         Update: {
           aliquota_iss?: number | null
+          ambiente?: string | null
+          chave_acesso?: string | null
           created_at?: string
+          ibscbs_class_trib?: string | null
+          ibscbs_ind_op?: string | null
           id?: string
           iss_retido?: boolean | null
+          mensagem_erro?: string | null
+          nfse_xml_gzip_b64?: string | null
           numero?: number
           servico_cnae?: string | null
           servico_codigo?: string | null
           servico_discriminacao?: string
+          servico_nbs?: string | null
           status?: string
           tomador_bairro?: string | null
+          tomador_cep?: string | null
           tomador_cidade?: string | null
           tomador_complemento?: string | null
           tomador_doc?: string
@@ -164,6 +188,8 @@ export type Database = {
           natureza_operacao: string | null
           nome_fantasia: string | null
           numero: string | null
+          opcao_simples: string | null
+          percentual_simples: number | null
           razao_social: string | null
           regime_tributario: string | null
           telefone: string | null
@@ -187,6 +213,8 @@ export type Database = {
           natureza_operacao?: string | null
           nome_fantasia?: string | null
           numero?: string | null
+          opcao_simples?: string | null
+          percentual_simples?: number | null
           razao_social?: string | null
           regime_tributario?: string | null
           telefone?: string | null
@@ -209,6 +237,8 @@ export type Database = {
           natureza_operacao?: string | null
           nome_fantasia?: string | null
           numero?: string | null
+          opcao_simples?: string | null
+          percentual_simples?: number | null
           razao_social?: string | null
           regime_tributario?: string | null
           telefone?: string | null
